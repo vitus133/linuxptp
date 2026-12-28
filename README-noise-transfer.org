@@ -1,0 +1,151 @@
+#+TITLE: G.8273.2 PTP noise transfer test and analysis
+#+OPTIONS: ^:nil
+
+Run commands from the LinuxPTP source directory. If you already have a
+receiver log, skip to [[#analyze-the-capture][Analyze the capture]].
+
+* Lab setup
+
+  Use two hardware-timestamping ports on the grandmaster (GM) that share
+  the same PTP hardware clock (PHC). Connect them through the telecom
+  boundary clock (T-BC) under test:
+
+  #+BEGIN_EXAMPLE
+  GM TX (ens2f1) --> T-BC upstream | T-BC downstream --> GM RX (ens2f0)
+       |                                                     |
+       +------------------- shared clean PHC ----------------+
+  #+END_EXAMPLE
+
+  Replace the example TX interface ~ens2f1~ with yours. On Linux, build both
+  programs from this checkout and check that the two ports report the same
+  ~PTP Hardware Clock~ number:
+
+  #+BEGIN_SRC sh
+  make -j4 ptp4l pmc
+  ethtool -T ens2f1
+  ethtool -T ens2f0
+  #+END_SRC
+
+  Configure the T-BC for G.8275.1, domain 24, with 16 Sync and ~Delay_Req~
+  messages per second. Supply a clean SyncE reference if used. The generator
+  changes PTP correction fields, leaving the shared PHC as the reference.
+  The fixed-delay analysis assumes a stable link from the T-BC to GM RX.
+
+* Run the test
+
+** 1. Start the transmitter
+
+   [[file:noise_transfer.py][noise_transfer.py]] runs the adjacent ~pmc~ binary
+   on domain 24. It reads ~/etc/grandmaster/ptp4l.0.config~ for the
+   transmitter's writable Unix socket (~uds_address~). If your lab uses
+   another config path, update ~PMC~ in the script and use that path in
+   the commands below.
+
+   If the patched GM is already running, go to step 2. On a fresh host,
+   start a server in its own terminal using the supplied profile:
+
+   #+BEGIN_SRC sh
+   sudo mkdir -p /etc/grandmaster
+   sudo cp -n configs/G.8275.1.cfg /etc/grandmaster/ptp4l.0.config
+   sudo ./ptp4l -f /etc/grandmaster/ptp4l.0.config --serverOnly=1 -i ens2f1 -m
+   #+END_SRC
+
+   The example defaults to two-step hardware timestamping. For one-step,
+   add ~--time_stamping=onestep~ and verify that the NIC preserves the Sync
+   correction field. Confirm the T-BC locks to GM TX.
+
+** 2. Capture the receiver log on the grandmaster
+
+   Use the lab's ~ptp4l.mon1~ in the current directory. To create one for
+   a new setup, copy [[file:configs/G.8275.1.cfg][configs/G.8275.1.cfg]] to
+   ~ptp4l.mon1~ and add these settings to its ~[global]~ section. Both
+   socket paths must be distinct from the transmitter's.
+
+   #+BEGIN_EXAMPLE
+   clientOnly     1
+   uds_address    /var/run/ptp/noise-rx
+   uds_ro_address /var/run/ptp/noise-rxro
+   #+END_EXAMPLE
+
+   Start the monitor in a separate terminal. Use ~./ptp4l~ instead of
+   ~ptp4l~ to run the local build. Use a fresh log for each sweep.
+
+   #+BEGIN_SRC sh
+   sudo ptp4l -f ptp4l.mon1 -m --free_running=1 --freq_est_interval=-4 \
+       --summary_interval=-4 -i ens2f0 | tee freerun.log
+   #+END_SRC
+
+   Free-running mode prevents the monitor from steering the shared PHC.
+   Both interval settings are needed to log individual offsets at 16 Hz.
+   Check for ~master offset~ and ~path delay~ on each sample line, about
+   0.0625 s apart, with a nonzero path delay after startup. For example:
+
+   #+BEGIN_EXAMPLE
+   ptp4l[4779276.391]: master offset 1 s0 freq -32 path delay 81
+   #+END_EXAMPLE
+
+** 3. Run the sweep on the grandmaster
+
+   Leave the monitor running. In another terminal, query the transmitter:
+
+   #+BEGIN_SRC sh
+   sudo ./pmc -u -b 0 -f /etc/grandmaster/ptp4l.0.config -d 24 \
+       'GET NOISE_GEN_NP'
+   #+END_SRC
+
+   Look for ~RESPONSE MANAGEMENT NOISE_GEN_NP~. If you only see ~sending:~,
+   check the transmitter's domain, socket path and permissions. Then run:
+
+   #+BEGIN_SRC sh
+   sudo ./noise_transfer.py
+   #+END_SRC
+
+   The Python 3 script starts with 120 s of clean PTP, then runs the ten
+   G.8273.2 Table VI.4 tones at *100 ns peak (200 ns peak-to-peak)*.
+   Each tone has 50 s of recovery followed by measurement: 800 s each for
+   the first two tones, 400 s for the third and 250 s each for the rest.
+   Budget *1 h 12 min 50 s*. Progress messages use UTC.
+
+   After the final ~Injection off~ message, wait a few seconds and stop
+   the monitor with Ctrl-C. Interrupting the sweep with Ctrl-C also
+   requests injection off. If shutdown was not confirmed, disable it manually:
+
+   #+BEGIN_SRC sh
+   sudo ./pmc -u -b 0 -f /etc/grandmaster/ptp4l.0.config -d 24 \
+       'SET NOISE_GEN_NP mode 0 amplitude_ns 0 frequency_hz 0'
+   #+END_SRC
+
+* Analyze the capture
+  :PROPERTIES:
+  :CUSTOM_ID: analyze-the-capture
+  :END:
+
+  Keep [[file:analyze_noise_transfer.py][analyze_noise_transfer.py]] next to
+  ~noise_transfer.py~ because it imports the tone schedule. Use the
+  receiver log from one boot containing the full 4,250 s active sweep.
+  The analyzer finds the first tone from the samples and excludes each
+  50 s recovery interval.
+
+  #+BEGIN_SRC sh
+  uv run analyze_noise_transfer.py freerun.log
+  #+END_SRC
+
+  ~uv~ supplies NumPy and Matplotlib. If both libraries are already installed,
+  run ~python3 analyze_noise_transfer.py freerun.log~ instead. You can pass a
+  path such as =~/Downloads/freerun.log= to analyze a log on another machine.
+
+  Open ~freerun_analysis/report.pdf~ next to the input log. Rerunning
+  the analyzer replaces the results in that directory.
+
+  | Files                      | Contents                                     |
+  |----------------------------+----------------------------------------------|
+  | transfer.png, transfer.csv | ITU masks, fitted amplitudes and attenuation |
+  | offsets.png, offsets.csv   | Receiver time series, delays and fitted data |
+  | phase.png, phase.csv       | Samples averaged by phase in 5-degree bins   |
+
+  The mask plot uses a least-squares sine fit to the fixed-delay offset:
+  ~logged offset + logged delay - mean delay~. The mean excludes startup
+  zeros. Compare ~fit_pp_ns~ (logged), ~fixed_fit_pp_ns~ (fixed delay) and
+  ~phase_fit_pp_ns~ (phase-averaged) in ~transfer.csv~. Positive
+  ~fixed_attenuation_db~ means the T-BC attenuated the tone. The mask uses
+  the nominal 200 ns peak-to-peak input with no extra noise allowance.

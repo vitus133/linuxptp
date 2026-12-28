@@ -53,6 +53,8 @@
 
   - Implements Peer to peer one-step.
 
+  - [[file:README-noise-transfer.org][G.8273.2 PTP noise transfer test and analysis]].
+
   - Supports bonded, IPoIB, and vlan interfaces.
 
   - Supports Authentication TLV using Nettle, GnuTLS, or OpenSSL

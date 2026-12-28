@@ -1,6 +1,7 @@
 /*.d
 /*.o
 /.version
+/__pycache__/
 /hwstamp_ctl
 /nsm
 /phc2sys
