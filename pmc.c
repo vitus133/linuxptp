@@ -177,6 +177,7 @@ static void pmc_show(struct ptp_message *msg, FILE *fp)
 	struct management_tlv *mgt;
 	struct time_status_np *tsn;
 	struct port_stats_np *pcp;
+	struct noise_gen_np *ng;
 	struct tlv_extra *extra;
 	struct port_ds_np *pnp;
 	struct defaultDS *dds;
@@ -484,6 +485,15 @@ static void pmc_show(struct ptp_message *msg, FILE *fp)
 			IFMT "stepsRemoved %hu",
 			cid2str(&egpn->gmIdentity),
 			egpn->stepsRemoved);
+		break;
+	case MID_NOISE_GEN_NP:
+		ng = (struct noise_gen_np *) mgt->data;
+		fprintf(fp, "NOISE_GEN_NP "
+			IFMT "mode         %hhu (%s)"
+			IFMT "amplitude_ns %.3f"
+			IFMT "frequency_hz %.6f",
+			ng->mode, ng->mode ? "SINE" : "OFF",
+			ng->amplitude_ps / 1e3, ng->frequency_uhz / 1e6);
 		break;
 	case MID_PORT_DATA_SET:
 		p = (struct portDS *) mgt->data;

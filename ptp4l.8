@@ -833,6 +833,27 @@ operLogPdelayReqInterval options, respectively.
 The default value of msg_interval_request is 0 (disabled).
 
 .TP
+.B noise_gen_mode
+Inject a sinusoidal time error on server ports for noise transfer tests.
+Mode 0 disables injection (the default) and mode 1 enables it.
+The error is added to the correction field of one-step Sync or two-step
+Follow_Up messages and subtracted from that of Delay_Resp messages.
+This does not adjust the clock. One-step hardware must preserve the
+correction field. With free-running hardware, the generator uses monotonic
+time because the PTP hardware clock is not open.
+The NOISE_GEN_NP management ID allows changes at run time.
+
+.TP
+.B noise_sine_amp_ns
+Signed peak amplitude in nanoseconds, from \-2000000 to 2000000, with
+0.001 ns resolution. The default is 0 (no injection).
+
+.TP
+.B noise_sine_freq_hz
+Modulation frequency in Hz, from 0 to 1000, with 0.000001 Hz resolution.
+The default is 0 (no injection).
+
+.TP
 .B ntpshm_segment
 The number of the SHM segment used by ntpshm servo.
 The default is 0.

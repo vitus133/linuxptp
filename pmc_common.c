@@ -135,6 +135,7 @@ struct management_id idtab[] = {
 	{ "SUBSCRIBE_EVENTS_NP", MID_SUBSCRIBE_EVENTS_NP, do_set_action },
 	{ "SYNCHRONIZATION_UNCERTAIN_NP", MID_SYNCHRONIZATION_UNCERTAIN_NP, do_set_action },
 	{ "EXTERNAL_GRANDMASTER_PROPERTIES_NP", MID_EXTERNAL_GRANDMASTER_PROPERTIES_NP, do_set_action },
+	{ "NOISE_GEN_NP", MID_NOISE_GEN_NP, do_set_action },
 /* Port management ID values */
 	{ "NULL_MANAGEMENT", MID_NULL_MANAGEMENT, null_management },
 	{ "CLOCK_DESCRIPTION", MID_CLOCK_DESCRIPTION, do_get_action },
@@ -183,7 +184,9 @@ static void do_set_action(struct pmc *pmc, int action, int index, char *str)
 	struct management_tlv_datum mtd;
 	struct subscribe_events_np sen;
 	struct port_corrections_np pcn;
+	struct noise_gen_np ng;
 	struct port_ds_np pnp;
+	double amp_ns, freq_hz;
 	char onoff_port_state[4] = "off";
 	char onoff_time_status[4] = "off";
 	char onoff_parent_data_set[4] = "off";
@@ -192,7 +195,8 @@ static void do_set_action(struct pmc *pmc, int action, int index, char *str)
 	char identity[19];
 	uint64_t jump;
 	uint8_t key;
-	int enable;
+	int enable, mode;
+	char extra;
 
 	mtd.reserved = 0;
 
@@ -419,6 +423,18 @@ static void do_set_action(struct pmc *pmc, int action, int index, char *str)
 			break;
 		}
 		pmc_send_set_action(pmc, code, &egpn, sizeof(egpn));
+		break;
+	case MID_NOISE_GEN_NP:
+		cnt = sscanf(str, " %*s %*s mode %1d amplitude_ns %lf "
+			     "frequency_hz %lf %c", &mode, &amp_ns, &freq_hz,
+			     &extra);
+		if (cnt != 3 || noise_gen_np_init(&ng, mode, amp_ns, freq_hz)) {
+			fprintf(stderr, "%s SET needs: mode <0|1> "
+				"amplitude_ns <ns> frequency_hz <Hz>\n",
+				idtab[index].name);
+			break;
+		}
+		pmc_send_set_action(pmc, code, &ng, sizeof(ng));
 		break;
 	case MID_PORT_CORRECTIONS_NP:
 		cnt = sscanf(str, " %*s %*s "
@@ -802,6 +818,9 @@ static int pmc_tlv_datalen(struct pmc *pmc, int id)
 		break;
 	case MID_EXTERNAL_GRANDMASTER_PROPERTIES_NP:
 		len += sizeof(struct external_grandmaster_properties_np);
+		break;
+	case MID_NOISE_GEN_NP:
+		len += sizeof(struct noise_gen_np);
 		break;
 	case MID_PORT_CORRECTIONS_NP:
 		len += sizeof(struct port_corrections_np);

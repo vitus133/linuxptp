@@ -18,6 +18,7 @@
  */
 #include <arpa/inet.h>
 #include <errno.h>
+#include <math.h>
 #include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
@@ -181,6 +182,7 @@ static int mgt_post_recv(struct management_tlv *m, uint16_t data_len,
 	struct cmlds_info_np *cmlds;
 	struct time_status_np *tsn;
 	struct port_stats_np *psn;
+	struct noise_gen_np *ng;
 	int extra_len = 0, i, len;
 	struct port_ds_np *pdsnp;
 	struct currentDS *cds;
@@ -506,6 +508,14 @@ static int mgt_post_recv(struct management_tlv *m, uint16_t data_len,
 		pcn->ingressLatency = net2host64(pcn->ingressLatency);
 		pcn->delayAsymmetry = net2host64(pcn->delayAsymmetry);
 		break;
+	case MID_NOISE_GEN_NP:
+		if (data_len != sizeof(*ng)) {
+			goto bad_length;
+		}
+		ng = (struct noise_gen_np *) m->data;
+		NTOHL(ng->amplitude_ps);
+		NTOHL(ng->frequency_uhz);
+		break;
 	case MID_SAVE_IN_NON_VOLATILE_STORAGE:
 	case MID_RESET_NON_VOLATILE_STORAGE:
 	case MID_INITIALIZE:
@@ -546,6 +556,7 @@ static void mgt_pre_send(struct management_tlv *m, struct tlv_extra *extra)
 	struct time_status_np *tsn;
 	struct port_stats_np *psn;
 	struct port_ds_np *pdsnp;
+	struct noise_gen_np *ng;
 	struct defaultDS *dds;
 	struct currentDS *cds;
 	struct parentDS *pds;
@@ -715,6 +726,11 @@ static void mgt_pre_send(struct management_tlv *m, struct tlv_extra *extra)
 		pcn->egressLatency = host2net64(pcn->egressLatency);
 		pcn->ingressLatency = host2net64(pcn->ingressLatency);
 		pcn->delayAsymmetry = host2net64(pcn->delayAsymmetry);
+		break;
+	case MID_NOISE_GEN_NP:
+		ng = (struct noise_gen_np *) m->data;
+		HTONL(ng->amplitude_ps);
+		HTONL(ng->frequency_uhz);
 		break;
 	}
 }
@@ -1140,6 +1156,21 @@ static void unicast_negotiation_pre_send(struct TLV *tlv)
 	case TLV_ACKNOWLEDGE_CANCEL_UNICAST_TRANSMISSION:
 		break;
 	}
+}
+
+int noise_gen_np_init(struct noise_gen_np *ng, int mode, double amp_ns,
+		      double freq_hz)
+{
+	if (mode < 0 || mode > 1 ||
+	    !isfinite(amp_ns) || fabs(amp_ns) > NOISE_MAX_AMP_NS ||
+	    !isfinite(freq_hz) || freq_hz < 0 || freq_hz > NOISE_MAX_FREQ_HZ) {
+		return -1;
+	}
+	memset(ng, 0, sizeof(*ng));
+	ng->mode = mode;
+	ng->amplitude_ps = llround(amp_ns * 1e3);
+	ng->frequency_uhz = llround(freq_hz * 1e6);
+	return 0;
 }
 
 struct tlv_extra *tlv_extra_alloc(void)

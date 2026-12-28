@@ -1820,6 +1820,15 @@ int port_tx_announce(struct port *p, struct address *dst, uint16_t sequence_id)
 	return err;
 }
 
+static TimeInterval port_noise_cf(struct port *p, tmv_t ts)
+{
+	/* NetSync Monitor can also request a reply from a non-master port. */
+	if (p->state != PS_MASTER && p->state != PS_GRAND_MASTER) {
+		return 0;
+	}
+	return clock_calc_noise_cf(p->clock, ts);
+}
+
 int port_tx_sync(struct port *p, struct address *dst, uint16_t sequence_id)
 {
 	struct ptp_message *msg, *fup;
@@ -1872,6 +1881,8 @@ int port_tx_sync(struct port *p, struct address *dst, uint16_t sequence_id)
 
 	if (p->timestamping != TS_ONESTEP && p->timestamping != TS_P2P1STEP) {
 		msg->header.flagField[0] |= TWO_STEP;
+	} else {
+		msg->header.correction += port_noise_cf(p, tmv_zero());
 	}
 
 	if (dst) {
@@ -1904,6 +1915,7 @@ int port_tx_sync(struct port *p, struct address *dst, uint16_t sequence_id)
 	fup->header.sourcePortIdentity = p->portIdentity;
 	fup->header.sequenceId         = sequence_id;
 	fup->header.logMessageInterval = p->logSyncInterval;
+	fup->header.correction += port_noise_cf(p, msg->hwts.ts);
 
 	fup->follow_up.preciseOriginTimestamp = tmv_to_Timestamp(msg->hwts.ts);
 
@@ -2362,6 +2374,8 @@ static int process_delay_req(struct port *p, struct ptp_message *m)
 	msg->header.sequenceId         = m->header.sequenceId;
 	msg->header.logMessageInterval = p->logMinDelayReqInterval;
 
+	/* The receiver subtracts this correction from the receive timestamp. */
+	msg->header.correction -= (uint64_t) port_noise_cf(p, m->hwts.ts);
 	msg->delay_resp.receiveTimestamp = tmv_to_Timestamp(m->hwts.ts);
 
 	msg->delay_resp.requestingPortIdentity = m->header.sourcePortIdentity;

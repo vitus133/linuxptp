@@ -33,6 +33,7 @@
 #include "hash.h"
 #include "power_profile.h"
 #include "print.h"
+#include "tlv.h"
 #include "util.h"
 
 #define UDS_FILEMODE (S_IRUSR|S_IWUSR|S_IRGRP|S_IWGRP) /*0660*/
@@ -320,6 +321,10 @@ struct config_item config_tab[] = {
 	PORT_ITEM_INT("neighborPropDelayThresh", 20000000, 0, INT_MAX),
 	PORT_ITEM_INT("net_sync_monitor", 0, 0, 1),
 	PORT_ITEM_ENU("network_transport", TRANS_UDP_IPV4, nw_trans_enu),
+	GLOB_ITEM_INT("noise_gen_mode", 0, 0, 1),
+	GLOB_ITEM_DBL("noise_sine_amp_ns", 0.0,
+		      -NOISE_MAX_AMP_NS, NOISE_MAX_AMP_NS),
+	GLOB_ITEM_DBL("noise_sine_freq_hz", 0.0, 0.0, NOISE_MAX_FREQ_HZ),
 	GLOB_ITEM_INT("ntpshm_segment", 0, INT_MIN, INT_MAX),
 	GLOB_ITEM_INT("offsetScaledLogVariance", 0xffff, 0, UINT16_MAX),
 	PORT_ITEM_INT("operLogPdelayReqInterval", 0, INT8_MIN, INT8_MAX),

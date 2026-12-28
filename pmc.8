@@ -230,6 +230,16 @@ The default is 0.
 .TP
 .B LOG_SYNC_INTERVAL
 .TP
+.B NOISE_GEN_NP
+Get or set the sinusoidal time error on server ports. Use the writable
+Unix domain socket for SET. Changing the frequency preserves the phase.
+To query, enable a 100 ns peak sine wave at 0.05 Hz, and disable it:
+.nf
+GET NOISE_GEN_NP
+SET NOISE_GEN_NP mode 1 amplitude_ns 100 frequency_hz 0.05
+SET NOISE_GEN_NP mode 0 amplitude_ns 0 frequency_hz 0
+.fi
+.TP
 .B NULL_MANAGEMENT
 .TP
 .B PARENT_DATA_SET

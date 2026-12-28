@@ -101,6 +101,7 @@ enum management_action {
 #define MID_SUBSCRIBE_EVENTS_NP				0xC003
 #define MID_SYNCHRONIZATION_UNCERTAIN_NP		0xC006
 #define MID_EXTERNAL_GRANDMASTER_PROPERTIES_NP		0xC00D
+#define MID_NOISE_GEN_NP				0xC020
 
 /* Port management ID values */
 #define MID_NULL_MANAGEMENT				0x0000
@@ -501,6 +502,20 @@ struct port_corrections_np {
 	Integer64 ingressLatency;
 	Integer64 delayAsymmetry;
 } PACKED;
+
+#define NOISE_MAX_AMP_NS	2000000
+#define NOISE_MAX_FREQ_HZ	1000
+
+struct noise_gen_np {
+	UInteger8 mode; /* 0: off, 1: sine */
+	UInteger8 reserved[3];
+	Integer32 amplitude_ps;
+	UInteger32 frequency_uhz;
+} PACKED;
+
+/** Validate and encode the noise generator settings in host byte order. */
+int noise_gen_np_init(struct noise_gen_np *ng, int mode, double amp_ns,
+		      double freq_hz);
 
 /**
  * Allocates a new tlv_extra structure.

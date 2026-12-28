@@ -197,6 +197,13 @@ tmv_t clock_ingress_time(struct clock *c);
 int clock_manage(struct clock *c, struct port *p, struct ptp_message *msg);
 
 /**
+ * Compute the noise correction in scaled nanoseconds.
+ * @param c   The clock instance.
+ * @param ts  The event timestamp, or tmv_zero() for a one-step Sync.
+ */
+TimeInterval clock_calc_noise_cf(struct clock *c, tmv_t ts);
+
+/**
  * Send notification about an event to all subscribers.
  * @param c      The clock instance.
  * @param msg    The PTP message to send, in network byte order.

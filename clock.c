@@ -17,6 +17,7 @@
  * 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
  */
 #include <errno.h>
+#include <math.h>
 #include <time.h>
 #include <linux/net_tstamp.h>
 #include <poll.h>
@@ -154,6 +155,9 @@ struct clock {
 	struct ClockIdentity ext_gm_identity;
 	int ext_gm_steps_removed;
 	struct popcorn_filter *popcorn_filter;
+	struct noise_gen_np noise_gen;
+	tmv_t noise_anchor;
+	double noise_phase; /* cycles at noise_anchor */
 };
 
 struct clock the_clock;
@@ -412,6 +416,53 @@ static void clock_freq_est_reset(struct clock *c)
 	c->fest.count = 0;
 }
 
+static int clock_noise_time(struct clock *c, tmv_t *ts)
+{
+	clockid_t clkid = c->clkid;
+	struct timespec now;
+
+	if (clkid == CLOCK_INVALID) {
+		clkid = c->utc_timescale ? CLOCK_REALTIME : CLOCK_MONOTONIC;
+	}
+	/* Without an open PHC, never mix PHC timestamps and monotonic time. */
+	if (clkid != CLOCK_MONOTONIC && !tmv_is_zero(*ts)) {
+		return 0;
+	}
+	if (clock_gettime(clkid, &now)) {
+		pl_err(1, "failed to read noise generator clock: %m");
+		return -1;
+	}
+	*ts = timespec_to_tmv(now);
+	return 0;
+}
+
+static double noise_phase_at(struct clock *c, tmv_t ts)
+{
+	double elapsed, phase;
+
+	if (tmv_is_zero(c->noise_anchor)) {
+		c->noise_anchor = ts;
+	}
+	elapsed = tmv_dbl(tmv_sub(ts, c->noise_anchor)) / NS_PER_SEC;
+	phase = c->noise_phase + elapsed * (c->noise_gen.frequency_uhz / 1e6);
+	return phase - floor(phase);
+}
+
+TimeInterval clock_calc_noise_cf(struct clock *c, tmv_t ts)
+{
+	const struct noise_gen_np *ng = &c->noise_gen;
+	double phase;
+
+	if (!ng->mode || !ng->amplitude_ps || !ng->frequency_uhz) {
+		return 0;
+	}
+	if (clock_noise_time(c, &ts)) {
+		return 0;
+	}
+	phase = 2.0 * M_PI * noise_phase_at(c, ts);
+	return llround(ng->amplitude_ps / 1e3 * sin(phase) * 65536.0);
+}
+
 static void clock_management_send_error(struct port *p,
 					struct ptp_message *msg, int error_id)
 {
@@ -594,6 +645,10 @@ static int clock_management_fill_response(struct clock *c, struct port *p,
 		egpn->stepsRemoved = c->ext_gm_steps_removed;
 		datalen = sizeof(*egpn);
 		break;
+	case MID_NOISE_GEN_NP:
+		memcpy(tlv->data, &c->noise_gen, sizeof(c->noise_gen));
+		datalen = sizeof(c->noise_gen);
+		break;
 	default:
 		/* The caller should *not* respond to this message. */
 		tlv_extra_recycle(extra);
@@ -639,6 +694,8 @@ static int clock_management_set(struct clock *c, struct port *p,
 	struct management_tlv_datum *mtd;
 	struct subscribe_events_np *sen;
 	struct management_tlv *tlv;
+	struct noise_gen_np *ng;
+	tmv_t now = tmv_zero();
 	int k, key, respond = 0;
 
 	tlv = (struct management_tlv *) req->management.suffix;
@@ -728,6 +785,30 @@ static int clock_management_set(struct clock *c, struct port *p,
 		c->ext_gm_identity = egpn->gmIdentity;
 		c->ext_gm_steps_removed = egpn->stepsRemoved;
 		*changed = 1;
+		respond = 1;
+		break;
+	case MID_NOISE_GEN_NP:
+		ng = (struct noise_gen_np *) tlv->data;
+		if (ng->mode > 1 ||
+		    llabs(ng->amplitude_ps) > NOISE_MAX_AMP_NS * 1000 ||
+		    ng->frequency_uhz > NOISE_MAX_FREQ_HZ * 1000000) {
+			clock_management_send_error(p, req, MID_WRONG_VALUE);
+			return 1;
+		}
+		if (ng->mode && clock_noise_time(c, &now)) {
+			clock_management_send_error(p, req, MID_GENERAL_ERROR);
+			return 1;
+		}
+		/* Anchor the new frequency at the old tone's current phase. */
+		c->noise_phase = c->noise_gen.mode && ng->mode ?
+			noise_phase_at(c, now) : 0.0;
+		c->noise_anchor = now;
+		c->noise_gen.mode = ng->mode;
+		c->noise_gen.amplitude_ps = ng->amplitude_ps;
+		c->noise_gen.frequency_uhz = ng->frequency_uhz;
+		pr_info("noise_gen: mode=%hhu amp=%.3f ns freq=%.6f Hz",
+			ng->mode, ng->amplitude_ps / 1e3,
+			ng->frequency_uhz / 1e6);
 		respond = 1;
 		break;
 	}
@@ -1128,6 +1209,7 @@ struct clock *clock_create(enum clock_type type, struct config *config,
 	enum timestamp_type timestamping;
 	struct clock *c = &the_clock;
 	const char *uds_ifname;
+	double amp_ns, freq_hz;
 	double fadj = 0.0;
 	struct port *p;
 	unsigned char oui[OUI_LEN];
@@ -1351,6 +1433,15 @@ struct clock *clock_create(enum clock_type type, struct config *config,
 	c->utc_offset = config_get_int(config, NULL, "utc_offset");
 	c->time_source = config_get_int(config, NULL, "timeSource");
 	c->step_window = config_get_int(config, NULL, "step_window");
+
+	amp_ns = config_get_double(config, NULL, "noise_sine_amp_ns");
+	freq_hz = config_get_double(config, NULL, "noise_sine_freq_hz");
+	if (noise_gen_np_init(&c->noise_gen,
+			      config_get_int(config, NULL, "noise_gen_mode"),
+			      amp_ns, freq_hz)) {
+		pr_err("invalid noise generator settings");
+		return NULL;
+	}
 
 	if (c->free_running) {
 		c->clkid = CLOCK_INVALID;
@@ -1809,6 +1900,7 @@ int clock_manage(struct clock *c, struct port *p, struct ptp_message *msg)
 	case MID_GRANDMASTER_SETTINGS_NP:
 	case MID_SUBSCRIBE_EVENTS_NP:
 	case MID_SYNCHRONIZATION_UNCERTAIN_NP:
+	case MID_NOISE_GEN_NP:
 		clock_management_send_error(p, msg, MID_NOT_SUPPORTED);
 		break;
 	default:
