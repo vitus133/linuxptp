@@ -444,7 +444,8 @@ static double noise_phase_at(struct clock *c, tmv_t ts)
 		c->noise_anchor = ts;
 	}
 	elapsed = tmv_dbl(tmv_sub(ts, c->noise_anchor)) / NS_PER_SEC;
-	phase = c->noise_phase + elapsed * (c->noise_gen.frequency_uhz / 1e6);
+	phase = c->noise_phase +
+		elapsed * noise_gen_frequency_hz(&c->noise_gen);
 	return phase - floor(phase);
 }
 
@@ -453,7 +454,8 @@ TimeInterval clock_calc_noise_cf(struct clock *c, tmv_t ts)
 	const struct noise_gen_np *ng = &c->noise_gen;
 	double phase;
 
-	if (!ng->mode || !ng->amplitude_ps || !ng->frequency_uhz) {
+	if (!ng->mode || !ng->amplitude_ps ||
+	    (!ng->frequency_uhz && !ng->frequency_frac)) {
 		return 0;
 	}
 	if (clock_noise_time(c, &ts)) {
@@ -789,9 +791,9 @@ static int clock_management_set(struct clock *c, struct port *p,
 		break;
 	case MID_NOISE_GEN_NP:
 		ng = (struct noise_gen_np *) tlv->data;
-		if (ng->mode > 1 ||
+		if (ng->mode > 1 || ng->frequency_frac > 3 ||
 		    llabs(ng->amplitude_ps) > NOISE_MAX_AMP_NS * 1000 ||
-		    ng->frequency_uhz > NOISE_MAX_FREQ_HZ * 1000000) {
+		    noise_gen_frequency_hz(ng) > NOISE_MAX_FREQ_HZ) {
 			clock_management_send_error(p, req, MID_WRONG_VALUE);
 			return 1;
 		}
@@ -806,9 +808,10 @@ static int clock_management_set(struct clock *c, struct port *p,
 		c->noise_gen.mode = ng->mode;
 		c->noise_gen.amplitude_ps = ng->amplitude_ps;
 		c->noise_gen.frequency_uhz = ng->frequency_uhz;
-		pr_info("noise_gen: mode=%hhu amp=%.3f ns freq=%.6f Hz",
+		c->noise_gen.frequency_frac = ng->frequency_frac;
+		pr_info("noise_gen: mode=%hhu amp=%.3f ns freq=%.8f Hz",
 			ng->mode, ng->amplitude_ps / 1e3,
-			ng->frequency_uhz / 1e6);
+			noise_gen_frequency_hz(ng));
 		respond = 1;
 		break;
 	}

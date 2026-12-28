@@ -233,12 +233,19 @@ The default is 0.
 .B NOISE_GEN_NP
 Get or set the sinusoidal time error on server ports. Use the writable
 Unix domain socket for SET. Changing the frequency preserves the phase.
+The amplitude is the peak in nanoseconds. Frequency resolution is 0.00000025 Hz.
 To query, enable a 100 ns peak sine wave at 0.05 Hz, and disable it:
 .nf
 GET NOISE_GEN_NP
 SET NOISE_GEN_NP mode 1 amplitude_ns 100 frequency_hz 0.05
 SET NOISE_GEN_NP mode 0 amplitude_ns 0 frequency_hz 0
 .fi
+The source tree includes
+.B noise_transfer.py
+to run the ten G.8273.2 Table VI.4 tones using the adjacent pmc binary
+and domain 24. It allows 120 seconds for initial lock and 50 seconds
+for recovery per tone, logs measurement windows in UTC, and disables
+injection on exit. The full sweep takes 1 hour, 12 minutes and 50 seconds.
 .TP
 .B NULL_MANAGEMENT
 .TP

@@ -508,10 +508,16 @@ struct port_corrections_np {
 
 struct noise_gen_np {
 	UInteger8 mode; /* 0: off, 1: sine */
-	UInteger8 reserved[3];
+	UInteger8 frequency_frac; /* Additional quarter microhertz, 0 to 3 */
+	UInteger8 reserved[2];
 	Integer32 amplitude_ps;
 	UInteger32 frequency_uhz;
 } PACKED;
+
+static inline double noise_gen_frequency_hz(const struct noise_gen_np *ng)
+{
+	return (ng->frequency_uhz + ng->frequency_frac * 0.25) / 1e6;
+}
 
 /** Validate and encode the noise generator settings in host byte order. */
 int noise_gen_np_init(struct noise_gen_np *ng, int mode, double amp_ns,

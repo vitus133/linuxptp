@@ -1161,6 +1161,8 @@ static void unicast_negotiation_pre_send(struct TLV *tlv)
 int noise_gen_np_init(struct noise_gen_np *ng, int mode, double amp_ns,
 		      double freq_hz)
 {
+	uint32_t quarters;
+
 	if (mode < 0 || mode > 1 ||
 	    !isfinite(amp_ns) || fabs(amp_ns) > NOISE_MAX_AMP_NS ||
 	    !isfinite(freq_hz) || freq_hz < 0 || freq_hz > NOISE_MAX_FREQ_HZ) {
@@ -1169,7 +1171,9 @@ int noise_gen_np_init(struct noise_gen_np *ng, int mode, double amp_ns,
 	memset(ng, 0, sizeof(*ng));
 	ng->mode = mode;
 	ng->amplitude_ps = llround(amp_ns * 1e3);
-	ng->frequency_uhz = llround(freq_hz * 1e6);
+	quarters = llround(freq_hz * 4e6);
+	ng->frequency_uhz = quarters / 4;
+	ng->frequency_frac = quarters % 4;
 	return 0;
 }
 

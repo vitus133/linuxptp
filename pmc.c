@@ -491,9 +491,9 @@ static void pmc_show(struct ptp_message *msg, FILE *fp)
 		fprintf(fp, "NOISE_GEN_NP "
 			IFMT "mode         %hhu (%s)"
 			IFMT "amplitude_ns %.3f"
-			IFMT "frequency_hz %.6f",
+			IFMT "frequency_hz %.8f",
 			ng->mode, ng->mode ? "SINE" : "OFF",
-			ng->amplitude_ps / 1e3, ng->frequency_uhz / 1e6);
+			ng->amplitude_ps / 1e3, noise_gen_frequency_hz(ng));
 		break;
 	case MID_PORT_DATA_SET:
 		p = (struct portDS *) mgt->data;
