@@ -127,8 +127,22 @@ as the transfer test. If you have a transfer log, skip to
   ~noise_transfer.py~ next to ~pmc~. They share the transmitter config
   and domain 24. Run only one injection script at a time.
 
-  Start recording the T-BC clockClass, alarms, selected reference and lock
-  state. On the GM, run:
+  Record the downstream PTP offsets as in step 2, using ~tee ntol.log~.
+  In another terminal, capture the grandmaster class in Announce messages:
+
+  #+BEGIN_SRC sh
+  sudo tcpdump -i ens2f0 -l -n \
+      'ether proto 0x88f7 and (ether[14] & 0x0f == 0x0b)' |
+      sed -un 's/^\([^ ]*\).*gm clock class : \([0-9]*\).*/\1 \2/p' |
+      tee ntol-class.log
+  #+END_SRC
+
+  The class log has time of day but no date, timezone, source or domain.
+  Ensure this interface only receives the T-BC announcements being tested.
+  Note the capture host's UTC offset for the report. Record the T-BC's local
+  clock class, alarms, selected reference and lock state separately.
+
+  On the GM, run the sweep in another terminal:
 
   #+BEGIN_SRC sh
   sudo ./noise_tolerance.py 2>&1 | tee tolerance.log
@@ -158,6 +172,36 @@ as the transfer test. If you have a transfer log, skip to
   only. This stepped PTP stimulus differs from the composite noise example
   in Appendix IX. Full simultaneous testing requires a separate source
   of physical-layer wander.
+
+** Analyze the tolerance capture
+
+   Keep [[file:analyze_noise_tolerance.py][analyze_noise_tolerance.py]],
+   ~analyze_noise_transfer.py~, ~noise_transfer.py~ and ~noise_tolerance.py~
+   together. Use the UTC time of the *first tone* from ~tolerance.log~, not
+   the initial-lock message, and the class capture host's UTC offset:
+
+   #+BEGIN_SRC sh
+   uv run analyze_noise_tolerance.py ntol.log ntol-class.log \
+       --start 2026-12-29T08:34:24Z --class-utc-offset=-05:00
+   #+END_SRC
+
+   The example offset is UTC−05:00; substitute the actual offset for the
+   capture. ~uv~ supplies NumPy and Matplotlib. With both installed, use
+   ~python3~ instead. The script writes ~ntol_tolerance_analysis/report.pdf~,
+   ~timeline.png~, ~steps.png~, ~offsets.csv~, ~clock_class.csv~ and ~steps.csv~
+   next to the offset log. Rerunning it replaces those results.
+
+   The receiver log contains monotonic, not UTC, timestamps. The script
+   estimates their alignment by fitting the known tone sequence; DUT response
+   can shift the estimated boundaries. If the first tone's receiver-host
+   monotonic timestamp is known independently, pass ~--monitor-onset~ to use
+   it instead. The input waveform is illustrative, not a packet capture;
+   its actual phase and injection time are not recorded in these logs.
+
+   The captured Announce field is ~grandmasterClockQuality.clockClass~,
+   which is not necessarily the T-BC's own clock class. The report shows
+   observations and gaps; it cannot establish that no local class change,
+   alarm, reference switch or holdover occurred between announcements.
 
 * Analyze the capture
   :PROPERTIES:
