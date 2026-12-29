@@ -53,7 +53,7 @@
 
   - Implements Peer to peer one-step.
 
-  - [[file:README-noise-transfer.org][G.8273.2 PTP noise transfer test and analysis]].
+  - [[file:README-noise-transfer.org][G.8273.2 noise transfer and tolerance]].
 
   - Supports bonded, IPoIB, and vlan interfaces.
 

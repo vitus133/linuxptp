@@ -25,9 +25,10 @@ TONES = (
 )
 
 
-def set_tone(hz):
+def set_tone(hz, peak_ns=100):
     mode = int(hz != 0)
-    peak_ns = 100 if mode else 0
+    if not mode:
+        peak_ns = 0
     command = (f"SET NOISE_GEN_NP mode {mode} amplitude_ns {peak_ns} "
                f"frequency_hz {hz}")
     reply = subprocess.check_output([*PMC, command], text=True, timeout=5)
@@ -44,7 +45,14 @@ def log(message):
     print(time.strftime("%FT%TZ", time.gmtime()), message, flush=True)
 
 
-def sweep():
+def transfer(hold):
+    for hz, duration in TONES:
+        set_tone(hz)
+        hold(50, f"{hz} Hz, 100 ns peak: recovery")
+        hold(duration, f"{hz} Hz: measure")
+
+
+def sweep(stimulus=transfer):
     deadline = time.monotonic()
 
     def hold(seconds, label):
@@ -57,10 +65,7 @@ def sweep():
     set_tone(0)
     hold(120, "Injection off: initial lock")
     try:
-        for hz, duration in TONES:
-            set_tone(hz)
-            hold(50, f"{hz} Hz, 100 ns peak: recovery")
-            hold(duration, f"{hz} Hz: measure")
+        stimulus(hold)
     finally:
         set_tone(0)
         log("Injection off")
@@ -70,12 +75,16 @@ def stop(signum, frame):
     sys.exit(128 + signum)
 
 
-if __name__ == "__main__":
+def run(stimulus, description):
     if len(sys.argv) != 1:
-        sys.exit(f"Usage: {sys.argv[0]}\n{__doc__}")
+        sys.exit(f"Usage: {sys.argv[0]}\n{description}")
     for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         signal.signal(sig, stop)
     try:
-        sweep()
+        sweep(stimulus)
     except (OSError, subprocess.SubprocessError) as error:
         sys.exit(str(error))
+
+
+if __name__ == "__main__":
+    run(transfer, __doc__)
