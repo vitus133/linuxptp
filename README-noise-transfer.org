@@ -226,14 +226,23 @@ as the transfer test. If you have a transfer log, skip to
   run ~python3 analyze_noise_transfer.py freerun.log~ instead. You can pass a
   path such as =~/Downloads/freerun.log= to analyze a log on another machine.
 
-  Open ~freerun_analysis/report.pdf~ next to the input log. Rerunning
-  the analyzer replaces the results in that directory.
+  Open ~freerun_analysis/report.pdf~ next to the input log. By default it
+  contains the transfer summary and the full offset overview. Include the
+  individual tone plots and phase-averaging page with:
+
+  #+BEGIN_SRC sh
+  uv run analyze_noise_transfer.py --details freerun.log
+  #+END_SRC
+
+  Rerunning the analyzer replaces generated results in that directory. Without
+  ~--details~, an existing ~phase.png~ is left in place but not updated.
 
   | Files                      | Contents                                     |
   |----------------------------+----------------------------------------------|
   | transfer.png, transfer.csv | ITU masks, fitted amplitudes and attenuation |
   | offsets.png, offsets.csv   | Receiver time series, delays and fitted data |
-  | phase.png, phase.csv       | Samples averaged by phase in 5-degree bins   |
+  | phase.csv                  | Samples averaged by phase in 5-degree bins   |
+  | phase.png                  | Optional phase plots and summary table       |
 
   The mask plot uses a least-squares sine fit to the fixed-delay offset:
   ~logged offset + logged delay - mean delay~. The mean excludes startup

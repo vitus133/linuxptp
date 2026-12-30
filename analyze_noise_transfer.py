@@ -4,7 +4,7 @@
 # ///
 """Analyze one complete noise_transfer.py sweep from a free-running ptp4l log.
 
-Usage: uv run analyze_noise_transfer.py ~/Downloads/freerun.log
+Usage: uv run analyze_noise_transfer.py [--details] ~/Downloads/freerun.log
 
 The fixed-delay estimate assumes a stable physical link. It replaces each
 logged delay with the mean after startup. The original CSV columns retain
@@ -278,7 +278,7 @@ def response_plot(name, rows, reference):
     return fig
 
 
-def time_plot(name, t, logged, fixed, rows):
+def time_plot(name, t, logged, fixed, rows, details=False):
     fig = Figure(figsize=(14, 9))
     fig.suptitle(f"Receiver offsets   /   {name}", x=0.06, ha="left",
                  fontsize=20, weight="bold", color=INK)
@@ -287,8 +287,9 @@ def time_plot(name, t, logged, fixed, rows):
              f"   •   Estimated tone onset: +{rows[0, 1]-RECOVERY_S:.2f} s"
              f"   •   Shaded: {RECOVERY_S} s recovery before each fit",
              color=INK)
-    grid = fig.add_gridspec(3, 5, left=0.07, right=0.97, top=0.86, bottom=0.07,
-                            wspace=0.35, hspace=0.66, height_ratios=[1.8, 1, 1])
+    grid = fig.add_gridspec(3 if details else 1, 5, left=0.07, right=0.97,
+                            top=0.86, bottom=0.07, wspace=0.35, hspace=0.66,
+                            height_ratios=[1.8, 1, 1] if details else [1])
     ax = fig.add_subplot(grid[0, :])
     style(ax)
     ax.plot(t / 60, logged, ".", ms=1.5, color=BLUE, rasterized=True)
@@ -299,6 +300,8 @@ def time_plot(name, t, logged, fixed, rows):
         ax.axvspan((start - RECOVERY_S) / 60, start / 60, color=GRID)
         ax.text((start + end) / 120, 1.03, str(i + 1),
                 transform=ax.get_xaxis_transform(), ha="center", color=INK)
+        if not details:
+            continue
         sub = fig.add_subplot(grid[1 + i // 5, i % 5])
         style(sub)
         view = (t >= start) & (t < start + 2 / hz)
@@ -311,9 +314,10 @@ def time_plot(name, t, logged, fixed, rows):
                       loc="left", weight="bold")
         if i % 5 == 0:
             sub.set_ylabel("Offset (ns)")
-    fig.text(0.07, 0.52, "First two cycles   /   Seconds after recovery"
-             "     •     Blue: fixed-delay samples"
-             "     •     Orange: full-window fit", color=INK)
+    if details:
+        fig.text(0.07, 0.52, "First two cycles   /   Seconds after recovery"
+                 "     •     Blue: fixed-delay samples"
+                 "     •     Orange: full-window fit", color=INK)
     return fig
 
 
@@ -365,6 +369,8 @@ def phase_plot(name, t, fixed, rows, logged_rows, points, phase_pp, delay_pp):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("log", type=Path)
+    parser.add_argument("--details", action="store_true",
+                        help="include per-tone plots and phase-averaging page")
     args = parser.parse_args()
     path = args.log.expanduser()
     out = path.with_name(path.stem + "_analysis")
@@ -410,12 +416,15 @@ def main():
                header="tone_hz,phase_deg,samples,mean_logged_ns,mean_fixed_ns,"
                       "mean_fixed_fit_ns")
     with PdfPages(out / "report.pdf") as pdf:
-        for name, page in [
+        pages = [
             ("transfer", response_plot(path.name, rows, reference)),
-            ("offsets", time_plot(path.name, t, y, fixed, rows)),
-            ("phase", phase_plot(path.name, t, fixed, rows, logged_rows,
-                                 points, phase_pp, delay_pp)),
-        ]:
+            ("offsets", time_plot(path.name, t, y, fixed, rows, args.details)),
+        ]
+        if args.details:
+            pages.append(("phase", phase_plot(path.name, t, fixed, rows,
+                                              logged_rows, points, phase_pp,
+                                              delay_pp)))
+        for name, page in pages:
             page.savefig(out / f"{name}.png", dpi=150)
             pdf.savefig(page, dpi=150)
     print(f"{len(t)} offsets; estimated first tone at +{onset:.3f} s")
@@ -423,6 +432,9 @@ def main():
     max_delta = max(abs(phase_pp - rows[:, 5]))
     print(f"Max phase-averaging difference: {max_delta:.5f} ns p-p")
     print(f"Results: {out}")
+    if not args.details and (out / "phase.png").exists():
+        print(f"Note: {out / 'phase.png'} was not updated; use --details.",
+              file=sys.stderr)
 
 
 if __name__ == "__main__":
