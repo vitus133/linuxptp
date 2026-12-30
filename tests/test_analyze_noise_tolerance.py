@@ -78,18 +78,41 @@ class NoiseToleranceReportTest(unittest.TestCase):
                          dt.datetime(2026, 12, 29, 8, 34, 24,
                                      tzinfo=dt.timezone.utc))
 
-    def test_timeline_shares_time_bounds(self):
+    def test_timeline_shows_tbc_relative_to_receiver(self):
         start = report.utc_start("2026-12-29T08:34:24Z")
         t = np.arange(-130, report.TOTAL + 10, 16, dtype=float)
-        data = np.sin(t)
+        logged = np.sin(t)
+        fixed = logged * 2
         ct = np.array([-100.0, 0.0, 1.0, report.TOTAL + 1.0])
         classes = np.full(len(ct), 6)
-        fig = report.timeline("test.log", start, t, data, data, ct, classes,
+        fig = report.timeline("test.log", start, t, logged, fixed, ct, classes,
                               80, 123456, True, dt.timezone.utc)
         bounds = [axis.get_xlim() for axis in fig.axes]
         self.assertEqual(bounds[0], bounds[1])
         self.assertEqual(bounds[1], bounds[2])
+        lines = {line.get_label(): line for line in fig.axes[1].lines}
+        np.testing.assert_allclose(lines["Logged (inverted)"].get_ydata(),
+                                   -logged)
+        np.testing.assert_allclose(lines["Fixed delay (inverted)"].get_ydata(),
+                                   -fixed)
+        self.assertIn("T-BC relative to receiver",
+                      fig.axes[1].get_title(loc="left"))
         self.assertIn("Grandmaster", fig.axes[2].get_title(loc="left"))
+
+    def test_summary_min_max_match_timeline_without_changing_rows(self):
+        start = report.utc_start("2026-12-29T08:34:24Z")
+        rows = report.step_rows(
+            np.array([0, 1, 2]), np.array([-7, 1, 10]),
+            np.array([-5, 2, 12]), np.array([0]), np.array([6]), start)
+        self.assertEqual(rows[0][7:9], (-5, 12))
+        fig = report.summary_plot("test.log", start, rows[:1], np.array([6]),
+                                  1, [], True)
+        table = fig.axes[0].tables[0]
+        self.assertEqual(table[0, 7].get_text().get_text(), "Output min")
+        self.assertEqual(table[0, 8].get_text().get_text(), "Output max")
+        self.assertEqual(table[1, 7].get_text().get_text(), "-12.0")
+        self.assertEqual(table[1, 8].get_text().get_text(), "5.0")
+        self.assertEqual(rows[0][7:9], (-5, 12))
 
 
 if __name__ == "__main__":

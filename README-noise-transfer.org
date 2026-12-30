@@ -191,6 +191,10 @@ as the transfer test. If you have a transfer log, skip to
    ~timeline.png~, ~steps.png~, ~offsets.csv~, ~clock_class.csv~ and ~steps.csv~
    next to the offset log. Rerunning it replaces those results.
 
+   The timeline and step table show the T-BC relative to the receiver by
+   negating the receiver offsets. The offset columns in ~offsets.csv~ and the
+   fixed min/max columns in ~steps.csv~ retain the receiver-minus-T-BC sign.
+
    The receiver log contains monotonic, not UTC, timestamps. The script
    estimates their alignment by fitting the known tone sequence; DUT response
    can shift the estimated boundaries. If the first tone's receiver-host

@@ -192,11 +192,12 @@ def timeline(name, start, t, logged, fixed, class_t, classes, reference,
                       bbox={"facecolor": "white", "edgecolor": "none",
                             "alpha": 0.7, "pad": 1})
 
-    ax_offset.plot(t, logged, ".", ms=0.7, color="#9daebc", alpha=0.5,
-                   rasterized=True, label="Logged")
-    ax_offset.plot(t, fixed, ".", ms=0.7, color=BLUE, alpha=0.65,
-                   rasterized=True, label="Fixed delay")
-    ax_offset.set_title("Measured output  /  receiver clock relative to T-BC",
+    # ptp4l logs receiver minus T-BC, the opposite of the DUT output here.
+    ax_offset.plot(t, -logged, ".", ms=0.7, color="#9daebc", alpha=0.5,
+                   rasterized=True, label="Logged (inverted)")
+    ax_offset.plot(t, -fixed, ".", ms=0.7, color=BLUE, alpha=0.65,
+                   rasterized=True, label="Fixed delay (inverted)")
+    ax_offset.set_title("Measured output  /  T-BC relative to receiver",
                         loc="left", weight="bold", color=INK)
     ax_offset.set_ylabel("Offset (ns)")
     ax_offset.legend(loc="upper right", frameon=False, markerscale=5)
@@ -234,17 +235,17 @@ def summary_plot(name, start, rows, classes, max_gap, changes, covered):
              f"   •   {'Full' if covered else 'Partial'} time span", color=INK)
     ax = fig.add_axes([0.06, 0.14, 0.91, 0.70])
     headers = ["Step", "Start (UTC)", "Hz", "Input ±ns", "Seconds", "Samples",
-               "Logged p-p", "Fixed min", "Fixed max", "Announce", "GM class"]
+               "Logged p-p", "Output min", "Output max", "Announce", "GM class"]
     cells = []
     for row in rows:
         index, stamp, hz, peak, duration, n, raw_pp, low, high, count, cls = row
         cells.append([str(index), stamp.strftime("%H:%M:%S"), f"{hz:g}",
                       str(peak), str(duration), f"{n:,}", f"{raw_pp:.0f}",
-                      f"{low:.1f}", f"{high:.1f}", f"{count:,}", cls])
+                      f"{-high:.1f}", f"{-low:.1f}", f"{count:,}", cls])
     draw_table(ax, headers, cells, {})
-    fig.text(0.06, 0.07, "Offset values in ns. Input is nominal; no output"
-             " amplitude limit is specified for this tolerance test."
-             f" GM class changes observed in the active sweep: {len(changes)}."
+    fig.text(0.06, 0.07, "Output min/max: fixed delay, T-BC relative to"
+             " receiver (ns). Input is nominal; no output limit is specified."
+             f" GM class changes: {len(changes)}."
              "\nThe Announce GM class is not necessarily the T-BC's own class."
              " Alarms, reference changes and holdover were not captured.",
              fontsize=9, color=INK)
