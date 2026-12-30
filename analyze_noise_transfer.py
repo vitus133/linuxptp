@@ -30,9 +30,22 @@ RECOVERY_S = 50
 INPUT_PP_NS = 200
 PHASE_BINS = 72  # 5 degrees per bin
 
-# ITU-T G.8273.2 Table VI.4: clean p-p limits are rounded separately from gain.
+# Table VI.4: N accounts for DUT noise and measurement uncertainty. Add N
+# to each clean maximum p-p output; subtract it from each defined minimum.
+# 10 ns is a Calnex example, not a universal allowance.
+NOISE_ALLOWANCE_NS = 10
 MAX_PP = np.array([205] * 5 + [130, 80, 40, 25, 20])
-MAX_GAIN = np.array([0.1] * 5 + [-4, -8.5, -14, -19.9, -20])
+
+
+def vi4_limits(hz):
+    lower = np.where(hz < 0.05, 140 - NOISE_ALLOWANCE_NS, np.nan)
+    upper = MAX_PP + NOISE_ALLOWANCE_NS
+    return (lower, upper, 20 * np.log10(lower / INPUT_PP_NS),
+            20 * np.log10(upper / INPUT_PP_NS))
+
+
+def within_vi4(pp, lower, upper):
+    return np.isfinite(pp) & (pp <= upper) & (np.isnan(lower) | (pp >= lower))
 
 
 def read_offsets(path):
@@ -178,17 +191,16 @@ def style(ax):
     ax.set_axisbelow(True)
 
 
-def gain_mask(ax, bottom):
-    """Continuous gain envelope from G.8273.2 Tables VI.2 and VI.3."""
-    f = np.geomspace(0.1, 1)
-    rolloff = -10 * np.log10(1 + (f / 0.1) ** 2)
-    left, right = ax.get_xlim()
-    x = np.r_[left, 0.1, f, 1, right]
-    upper = np.r_[0.1, 0.1, rolloff, -20, -20]
-    ax.fill(np.r_[x, right, 0.05, 0.05, left],
-            np.r_[upper, bottom, bottom, -3, -3], color=BAND, zorder=0)
-    ax.plot(x, upper, color=INK, lw=1)
-    ax.plot([left, 0.05, 0.05], [-3, -3, bottom], color=INK, lw=1)
+def gain_mask(ax, hz, lower, upper, bottom):
+    """Draw a stepped guide between the Table VI.4 test frequencies."""
+    edges = np.r_[hz[0], np.sqrt(hz[:-1] * hz[1:]), hz[-1]]
+    bounded = np.isfinite(lower)
+    count = np.count_nonzero(bounded)
+    edges[count] = 0.05
+    ax.stairs(upper, edges, baseline=np.where(bounded, lower, bottom),
+              fill=True, color=BAND)
+    ax.stairs(upper, edges, baseline=None, color=INK)
+    ax.stairs(lower[:count], edges[:count + 1], baseline=None, color=INK)
 
 
 def draw_table(ax, headers, cells, colors):
@@ -214,20 +226,21 @@ def response_plot(name, rows, reference):
                  ha="left", fontsize=20, weight="bold", color=INK)
     fig.text(0.06, 0.92, "ITU-T G.8273.2   /   Classes A–C"
              f"     •     {INPUT_PP_NS} ns peak-to-peak input"
-             f"     •     Mean path delay: {reference:.3f} ns"
-             "     •     No added noise allowance",
+             f"     •     Mean path delay: {reference:.3f} ns",
              color=INK)
-    grid = fig.add_gridspec(2, 2, left=0.06, right=0.97, top=0.84, bottom=0.08,
+    grid = fig.add_gridspec(2, 2, left=0.06, right=0.97, top=0.84, bottom=0.11,
                             wspace=0.15, hspace=0.30, height_ratios=[1, 1.15])
     hz, _, _, count, raw, pp, gain, attenuation, rms, *_ = rows.T
     bounded = hz < 0.05
+    lower, upper, lower_gain, upper_gain = vi4_limits(hz)
+    shade = np.where(within_vi4(pp, lower, upper), BLUE, AMBER)
     colors = {
-        3: np.where((pp > MAX_PP) | (bounded & (pp < 140)), AMBER, BLUE),
-        5: np.where((gain > MAX_GAIN) | (bounded & (gain < -3)), AMBER, BLUE),
+        3: shade,
+        5: shade,
     }
     amp_ax, gain_ax = fig.add_subplot(grid[0, 0]), fig.add_subplot(grid[0, 1])
     for ax, title in [(amp_ax, "Output amplitude (ns p-p)   /   Table VI.4"),
-                      (gain_ax, "Transfer gain (dB)   /   Tables VI.2–3")]:
+                      (gain_ax, "Transfer gain (dB)   /   Table VI.4")]:
         style(ax)
         ax.set_title(title, loc="left", color=INK, weight="bold", pad=12)
         ax.set_xscale("log")
@@ -236,30 +249,31 @@ def response_plot(name, rows, reference):
         ax.minorticks_off()
         ax.set_xlim(0.003, 2.6)
         ax.set_xlabel("Input frequency (Hz)", color=INK, labelpad=8)
-    amp_ax.vlines(hz, np.where(bounded, 140, 0), MAX_PP, color=BAND, lw=15)
-    amp_ax.plot(hz, MAX_PP, "_", ms=15, color=INK)
-    amp_ax.plot(hz[bounded], [140] * sum(bounded), "_", ms=15, color=INK)
+    amp_ax.vlines(hz, np.where(bounded, lower, 0), upper, color=BAND, lw=15)
+    amp_ax.plot(hz, upper, "_", ms=15, color=INK)
+    amp_ax.plot(hz[bounded], lower[bounded], "_", ms=15, color=INK)
     amp_ax.scatter(hz, pp, s=74, c=colors[3], edgecolor="white", zorder=3)
     amp_ax.set_ylim(bottom=0)
     floor = min(-30, np.min(gain[np.isfinite(gain)], initial=0) - 2)
-    gain_mask(gain_ax, floor)
+    gain_mask(gain_ax, hz, lower_gain, upper_gain, floor)
     gain_ax.scatter(hz, gain, s=74, c=colors[5], edgecolor="white", zorder=3)
     gain_ax.set_ylim(bottom=floor)
 
     headers = ["Tone (Hz)", "Samples", "Data p-p (ns)", "Fit p-p (ns)",
-               "Clean (ns)", "Gain (dB)", "Limit (dB)", "Atten. (dB)",
+               "Allowed p-p", "Gain (dB)", "Allowed gain", "Atten. (dB)",
                "RMS (ns)"]
     cells = []
     for i, f in enumerate(hz):
-        pp_range = ("140–" if bounded[i] else "≤ ") + str(MAX_PP[i])
-        db_range = ("−3 to " if bounded[i] else "≤ ") + f"{MAX_GAIN[i]:g}"
+        pp_range = (f"{lower[i]:g}–" if bounded[i] else "≤ ") + f"{upper[i]:g}"
+        db_range = (f"{lower_gain[i]:+.2f} to " if bounded[i] else "≤ ")
+        db_range += f"{upper_gain[i]:+.2f}"
         cells.append([str(f), f"{count[i]:,.0f}", f"{raw[i]:.0f}",
                       f"{pp[i]:.2f}", pp_range, f"{gain[i]:+.3f}", db_range,
                       f"{attenuation[i]:+.3f}", f"{rms[i]:.2f}"])
     draw_table(fig.add_subplot(grid[1, :]), headers, cells, colors)
-    fig.text(0.06, 0.033, "Orange: outside the tabulated limits in Table VI.4."
-             "   Clean amplitude and gain limits are rounded separately."
-             "   Attenuation = −gain.   RMS = fit residual.",
+    fig.text(0.06, 0.045, "Orange: outside the limits at the test frequencies."
+             " Gain limits are calculated from the peak-to-peak limits."
+             " Attenuation = −gain. RMS = fit residual.",
              fontsize=10, color=INK)
     return fig
 
@@ -377,15 +391,20 @@ def main():
                       "path_delay_ns,fixed_offset_ns,fixed_fit_ns")
     summary = np.column_stack((logged_rows, np.full(len(rows), reference),
                                delay_pp, rows[:, 4:9], rows[:, -3:], phase_pp))
+    lower, upper, lower_gain, upper_gain = vi4_limits(rows[:, 0])
+    summary = np.column_stack((summary, lower, upper, lower_gain, upper_gain,
+                               within_vi4(rows[:, 5], lower, upper)))
     np.savetxt(out / "transfer.csv", summary, delimiter=",", comments="",
                fmt=["%.8f", "%.3f", "%.3f", "%d", "%d"] +
-                   ["%.8f"] * (summary.shape[1] - 5),
+                   ["%.8f"] * (summary.shape[1] - 6) + ["%d"],
                header="tone_hz,start_s,end_s,samples,raw_pp_ns,fit_pp_ns,"
                       "gain_db,attenuation_db,residual_rms_ns,best_match_hz,"
                       "dc_ns,sin_ns,cos_ns,fixed_delay_ns,delay_fit_pp_ns,"
                       "fixed_raw_pp_ns,fixed_fit_pp_ns,fixed_gain_db,"
                       "fixed_attenuation_db,fixed_residual_rms_ns,fixed_dc_ns,"
-                      "fixed_sin_ns,fixed_cos_ns,phase_fit_pp_ns")
+                      "fixed_sin_ns,fixed_cos_ns,phase_fit_pp_ns,"
+                      "allowed_min_pp_ns,allowed_max_pp_ns,"
+                      "allowed_min_gain_db,allowed_max_gain_db,within_vi4")
     np.savetxt(out / "phase.csv", points, delimiter=",", comments="",
                fmt=["%.8f", "%.6f", "%d", "%.6f", "%.6f", "%.6f"],
                header="tone_hz,phase_deg,samples,mean_logged_ns,mean_fixed_ns,"

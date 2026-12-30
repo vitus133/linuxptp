@@ -236,4 +236,18 @@ as the transfer test. If you have a transfer log, skip to
   zeros. Compare ~fit_pp_ns~ (logged), ~fixed_fit_pp_ns~ (fixed delay) and
   ~phase_fit_pp_ns~ (phase-averaged) in ~transfer.csv~. Positive
   ~fixed_attenuation_db~ means the T-BC attenuated the tone. The mask uses
-  the nominal 200 ns peak-to-peak input with no extra noise allowance.
+  a nominal 200 ns peak-to-peak input.
+
+  Table VI.4 gives output peak-to-peak limits with an allowance ~N~ for
+  DUT-generated noise and measurement uncertainty: the allowed maximum is the
+  clean maximum + N, and the allowed minimum is the clean minimum − N.
+  The analyzer uses *N = 10 ns*, as in the Calnex PTP transfer example:
+  https://calnexsolutions.atlassian.net/wiki/spaces/KB/pages/2031620
+  This allowance does not change the measured samples or fitted amplitude.
+  Check its suitability for your own measurement setup; it is not a
+  universal instrument-accuracy or conformance guarantee.
+
+  The gain limits are calculated from the adjusted VI.4 amplitude limits.
+  Steps between the test frequencies are visual guides, not extra limits.
+  The CSV records the adjusted amplitude and gain limits, and ~within_vi4~
+  (1 if within the adjusted amplitude limits).
